@@ -137,13 +137,37 @@ export function canonizarPA(pa: string): string {
 	return t.replace(/^[\s-]+|[\s-]+$/g, "");
 }
 
+/** Distancia de edición (Levenshtein) — para no confundir "fentioina" con FENTICONAZOL. */
+function levenshtein(a: string, b: string): number {
+	const m = a.length;
+	const n = b.length;
+	if (!m) return n;
+	if (!n) return m;
+	let prev = Array.from({ length: n + 1 }, (_, j) => j);
+	for (let i = 1; i <= m; i++) {
+		const cur = [i];
+		for (let j = 1; j <= n; j++) {
+			const costo = a[i - 1] === b[j - 1] ? 0 : 1;
+			cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + costo);
+		}
+		prev = cur;
+	}
+	return prev[n];
+}
+
 /**
  * Resuelve el principio activo canónico de lo que pidió el cliente.
  *
  * No basta el primer resultado de `buscarMedicamentoOficial`: "metformina 850 mg" devuelve
  * primero METFORMINA + GLIBENCLAMIDA (500/2,5) porque el prefijo coincide. Se desambigua con
  * la dosis y con los componentes que el término menciona, y ante la duda se prefiere el
- * monofármaco. Si nada desambigua, se devuelven todos los componentes de la mejor ficha.
+ * monofármaco.
+ *
+ * La corrección de typos NO puede quedarse con el primer prefijo: al acortar "fentioina" a
+ * "fenti", el registro devuelve FENTICONAZOL (antifúngico) antes que FENITOINA. Por eso los
+ * candidatos se puntúan por distancia de edición contra lo que escribió el cliente y se exige
+ * una similitud mínima; si ninguno la alcanza, no hay principio activo (mejor no ofrecer nada
+ * que ofrecer otro fármaco).
  */
 export async function resolverPrincipioActivo(termino: string): Promise<{
 	principiosActivos: string[];
@@ -164,16 +188,15 @@ export async function resolverPrincipioActivo(termino: string): Promise<{
 
 	const tokens = new Set(t.split(" ").filter((x) => x.length >= 3));
 
-	const candidatas: { nombre: string; pas: string[] }[] = [];
-	// TOLERANCIA A TYPOS: el cliente escribe "fentioina", "losartan"→"lozartan". Como el
-	// registro se consulta por PREFIJO, basta con acortar el término: "fenti" ya devuelve
-	// FENITOINA. Se prueban longitudes decrecientes sobre el primer token, y solo si el
-	// término completo no dio nada.
+	const candidatas: { nombre: string; pas: string[]; dist: number }[] = [];
+	// TOLERANCIA A TYPOS: el cliente escribe "fentioina", "lozartan". Como el registro se
+	// consulta por PREFIJO, basta con acortar el término ("fenti" ya devuelve FENITOINA),
+	// pero el prefijo solo acota: la decisión la toma la distancia de edición.
 	const tokens0 = termino.trim().split(/\s+/);
 	const primero = normalize(tokens0[0] ?? "");
 	const consultas = [termino];
 	for (const largo of [8, 7, 6, 5]) {
-		if (primero.length >= largo + 2) consultas.push(primero.slice(0, largo));
+		if (primero.length >= largo + 1) consultas.push(primero.slice(0, largo));
 	}
 
 	for (const consulta of consultas) {
@@ -189,16 +212,27 @@ export async function resolverPrincipioActivo(termino: string): Promise<{
 				.flatMap((limpio) => limpio.split(/\s-\s/).map(canonizarPA))
 				.filter((x) => x.length >= 4 && !/^[srld]$/.test(x))
 				.filter((v, i, a) => a.indexOf(v) === i);
-			if (pas.length) candidatas.push({ nombre: normalize(m.nombre), pas });
+			if (!pas.length) continue;
+			const nombreNorm = normalize(m.nombre);
+			const marca = nombreNorm.split(" ")[0] ?? "";
+			const dist = primero ? levenshtein(primero, marca) : 0;
+			candidatas.push({ nombre: nombreNorm, pas, dist });
 		}
 		if (candidatas.length) break;
 	}
 	if (!candidatas.length) return null;
 
-	// 1) dosis en el nombre de la ficha
-	let filtradas = candidatas;
+	// El término tiene que PARECERSE al nombre de la ficha. 0.34 es holgado para typos reales
+	// ("fentioina"→"fenitoina" = 0.22) y corta los parecidos falsos ("vivacina"→"vitamina" =
+	// 0.375). Sin esta criba, "fenti" arrastraba FENTICONAZOL y el agente ofrecía otro fármaco.
+	const afinidad = (c: { dist: number }) =>
+		c.dist / Math.max(primero.length, 1);
+	const cercanas = candidatas.filter((c) => afinidad(c) <= 0.34);
+	if (!cercanas.length) return null;
+	const minimaDist = Math.min(...cercanas.map((c) => c.dist));
+	let filtradas = cercanas.filter((c) => c.dist === minimaDist);
 	if (dosis) {
-		const conDosis = candidatas.filter((c) => {
+		const conDosis = filtradas.filter((c) => {
 			const m = c.nombre.match(/(\d+(?:[.,]\d+)?)\s*(mg|g|ml|ui|%)/);
 			return (
 				m?.[1] &&
