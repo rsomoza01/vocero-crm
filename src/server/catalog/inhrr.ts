@@ -143,16 +143,20 @@ function levenshtein(a: string, b: string): number {
 	const n = b.length;
 	if (!m) return n;
 	if (!n) return m;
-	let prev = Array.from({ length: n + 1 }, (_, j) => j);
+	let prev: number[] = Array.from({ length: n + 1 }, (_, j) => j);
 	for (let i = 1; i <= m; i++) {
-		const cur = [i];
+		const cur: number[] = [i];
 		for (let j = 1; j <= n; j++) {
-			const costo = a[i - 1] === b[j - 1] ? 0 : 1;
-			cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + costo);
+			const costo = a.charAt(i - 1) === b.charAt(j - 1) ? 0 : 1;
+			cur[j] = Math.min(
+				(prev[j] ?? 0) + 1,
+				(cur[j - 1] ?? 0) + 1,
+				(prev[j - 1] ?? 0) + costo,
+			);
 		}
 		prev = cur;
 	}
-	return prev[n];
+	return prev[n] ?? 0;
 }
 
 /**
