@@ -109,36 +109,58 @@ export async function POST(req: Request) {
 			// presencia en POST /message/presence con {number, state, delay} — NO en
 			// /chat/sendPresence (404). El `delay` (ms) mantiene el indicador
 			// "composing" vivo con re-envíos internos y luego manda "paused".
-			const res = await fetch(`${base}/message/presence`, {
-				method: "POST",
-				headers: {
-					apikey: creds.instanceToken,
-					"Content-Type": "application/json",
-				},
-				body: JSON.stringify({
-					number: evolutionRecipient(recipient),
-					state: body.data.state,
-					isAudio: false,
-					// delay>0 solo para "composing" hace que Evolution re-envíe el
-					// indicador cada 5 s durante `delay` en un goroutine PROPIO y mande
-					// "paused" al final. Ese goroutine queda VIVO y re-aviva los 3
-					// puntitos DESPUÉS de que entregamos la respuesta (el bug que viste).
-					// Por eso el composing siempre es single-fire (delay=0) y el
-					// refresco lo hace Nea con su heartbeat; así no queda ningún timer.
-					delay: 0,
-				}),
-				signal: AbortSignal.timeout(15000),
-			});
-			if (!res.ok) {
-				const detalle = await res.text().catch(() => "");
-				console.warn(
-					`[bot/typing] ${body.data.state} → Evolution ${res.status} (${detalle.slice(0, 120)})`,
-				);
+			// El chatstate es un nodo RAW: WhatsApp lo descarta EN SILENCIO si el JID no es
+			// exactamente el del hilo. Evolution convierte un número suelto en
+			// «<num>@s.whatsapp.net» (utils.CreateJID), así que un LID sin sufijo se
+			// transforma en un JID de teléfono que no existe — devuelve 200 y no pasa nada.
+			// Por eso se mandan los JID explícitos: el LID del hilo y, por si el chat sigue
+			// viviendo en el número, también el teléfono.
+			const targets: string[] = [];
+			if (contact?.waUserId) targets.push(`${contact.waUserId}@lid`);
+			if (contact?.phone) {
+				targets.push(`${evolutionRecipient(contact.phone)}@s.whatsapp.net`);
+			}
+
+			let enviados = 0;
+			for (const target of targets) {
+				try {
+					const res = await fetch(`${base}/message/presence`, {
+						method: "POST",
+						headers: {
+							apikey: creds.instanceToken,
+							"Content-Type": "application/json",
+						},
+						body: JSON.stringify({
+							number: target,
+							state: body.data.state,
+							isAudio: false,
+							// delay=0 siempre: con delay>0 Evolution deja un goroutine que
+							// re-aviva los puntitos DESPUÉS de la respuesta. El refresco lo
+							// hace el heartbeat de Nea.
+							delay: 0,
+						}),
+						signal: AbortSignal.timeout(15000),
+					});
+					if (res.ok) {
+						enviados += 1;
+					} else {
+						const detalle = await res.text().catch(() => "");
+						console.warn(
+							`[bot/typing] ${body.data.state} → Evolution ${res.status} (${detalle.slice(0, 80)}) jid=…${target.slice(-8)}`,
+						);
+					}
+				} catch {
+					console.warn(
+						`[bot/typing] ${body.data.state} → red caída jid=…${target.slice(-8)}`,
+					);
+				}
+			}
+			if (enviados === 0) {
 				return Response.json({ ok: false, reason: "evolution_error" });
 			}
 			return Response.json({
 				ok: true,
-				via: contact?.waUserId ? "wa_user_id" : "phone",
+				via: contact?.waUserId ? "lid+phone" : "phone",
 			});
 		} catch {
 			return Response.json({ ok: false, reason: "evolution_error" });
