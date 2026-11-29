@@ -4,7 +4,7 @@ import {
 	buscarEquivalentes,
 	SINONIMOS_PRESENTACION,
 } from "@/server/catalog/firebase";
-import { buscarMedicamentoOficial } from "@/server/catalog/inhrr";
+import { resolverPrincipioActivo } from "@/server/catalog/inhrr";
 
 export const dynamic = "force-dynamic";
 
@@ -85,23 +85,12 @@ export async function GET(req: Request) {
 		}
 	}
 
-	// Principio activo: el registro oficial primero (nombre completo), después el primer
-	// token (tolera que el cliente escriba solo la marca).
-	let principios: string[] = [];
-	let origen = "";
-	for (const consulta of [termino, termino.split(/\s+/)[0] ?? ""]) {
-		const q = consulta.trim();
-		if (q.length < 3) continue;
-		const oficiales = await buscarMedicamentoOficial(q, 5);
-		const conPA = oficiales.find((m) => (m.principiosActivos ?? []).length > 0);
-		if (conPA) {
-			principios = conPA.principiosActivos.map(norm);
-			origen = conPA.nombre;
-			break;
-		}
-	}
+	// Principio activo: el registro oficial resuelve y DESAMBIGUA (dosis + componentes). Sin
+	// esto, "metformina 850 mg" tomaba la primera ficha del prefijo —METFORMINA +
+	// GLIBENCLAMIDA 500/2,5— y el cruce pedía la molécula equivocada.
+	const resuelto = await resolverPrincipioActivo(termino);
 
-	if (principios.length === 0) {
+	if (!resuelto || resuelto.principiosActivos.length === 0) {
 		return Response.json({
 			termino,
 			principioActivo: [],
@@ -111,10 +100,13 @@ export async function GET(req: Request) {
 		});
 	}
 
+	const principios = resuelto.principiosActivos;
+	const origen = resuelto.origen;
+
 	const alternativas = await buscarEquivalentes(
 		providerId,
 		principios,
-		dosis,
+		resuelto.dosis,
 		forma,
 		limit,
 	);

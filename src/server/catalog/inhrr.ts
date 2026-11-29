@@ -68,6 +68,147 @@ export function normalize(s: string): string {
 		.trim();
 }
 
+/**
+ * Forma canónica de un principio activo, igual que `canon_pa` en
+ * `CRMPacienteCronico/scripts/catalogo/01_indice_inhrr.py` — las dos mitades tienen que
+ * coincidir o el cruce nunca empata.
+ *
+ * El INHRR escribe "S - CARBOXIMETILCISTEINA" y el catálogo comercial "CARBOXIMETILCISTEINA";
+ * sus `principiosActivos[]` mezclan la combinación ("hesperidina - diosmina") con los
+ * componentes sueltos. Sin canonizar, el endpoint pedía `s - carboximetilcisteina` y el
+ * catálogo tenía `carboximetilcisteina`: cero resultados con los datos correctos.
+ */
+const SALES = [
+	"clorhidrato",
+	"bromhidrato",
+	"mesilato",
+	"besilato",
+	"maleato",
+	"succinato",
+	"fumarato",
+	"tartrato",
+	"citrato",
+	"acetato",
+	"fosfato",
+	"sulfato",
+	"nitrato",
+	"carbonato",
+	"bromuro",
+	"cloruro",
+	"dihidrato",
+	"monohidrato",
+	"trihidratado",
+	"hemihidrato",
+	"anhidro",
+	"sodico",
+	"sodica",
+	"potasico",
+	"potasica",
+	"calcico",
+	"calcica",
+	"magnesico",
+];
+
+export function canonizarPA(pa: string): string {
+	let t = (pa || "")
+		.toLowerCase()
+		.normalize("NFD")
+		.replace(/[\u0300-\u036f]/g, "")
+		.replace(/\s+/g, " ")
+		.trim();
+	t = t.replace(/^(\(\s*[srld]\s*\)|[srld]\s*-\s*)/, "").trim();
+	let cambio = true;
+	while (cambio) {
+		cambio = false;
+		for (const sal of SALES) {
+			for (const patron of [
+				new RegExp(`\\s+${sal}$`),
+				new RegExp(`^\\s*${sal}\\s+de\\s+`),
+				new RegExp(`\\s+de\\s+${sal}$`),
+			]) {
+				const nuevo = t.replace(patron, " ").replace(/\s+/g, " ").trim();
+				if (nuevo !== t && nuevo.length >= 5) {
+					t = nuevo;
+					cambio = true;
+				}
+			}
+		}
+	}
+	return t.replace(/^[\s-]+|[\s-]+$/g, "");
+}
+
+/**
+ * Resuelve el principio activo canónico de lo que pidió el cliente.
+ *
+ * No basta el primer resultado de `buscarMedicamentoOficial`: "metformina 850 mg" devuelve
+ * primero METFORMINA + GLIBENCLAMIDA (500/2,5) porque el prefijo coincide. Se desambigua con
+ * la dosis y con los componentes que el término menciona, y ante la duda se prefiere el
+ * monofármaco. Si nada desambigua, se devuelven todos los componentes de la mejor ficha.
+ */
+export async function resolverPrincipioActivo(termino: string): Promise<{
+	principiosActivos: string[];
+	dosis: { valor: number; unidad: string } | null;
+	origen: string;
+} | null> {
+	const t = normalize(termino);
+	if (!t) return null;
+
+	const md = t.match(/(\d+(?:[.,]\d+)?)\s*(mg|mgs|gr|g|ml|ui|%)/);
+	const dosis =
+		md?.[1] && md?.[2]
+			? {
+					valor: Number.parseFloat(md[1].replace(",", ".")),
+					unidad: md[2].replace(/mgs?$/, "mg").replace(/gr$/, "g"),
+				}
+			: null;
+
+	const tokens = new Set(t.split(" ").filter((x) => x.length >= 3));
+
+	const candidatas: { nombre: string; pas: string[] }[] = [];
+	for (const consulta of [termino, termino.split(/\s+/)[0] ?? ""]) {
+		const q = (consulta || "").trim();
+		if (q.length < 3) continue;
+		for (const m of await buscarMedicamentoOficial(q, 8)) {
+			const pas = (m.principiosActivos ?? [])
+				.flatMap((p) => p.split(/\s-\s/).map(canonizarPA).filter(Boolean))
+				.filter((v, i, a) => a.indexOf(v) === i);
+			if (pas.length) candidatas.push({ nombre: normalize(m.nombre), pas });
+		}
+		if (candidatas.length) break;
+	}
+	if (!candidatas.length) return null;
+
+	// 1) dosis en el nombre de la ficha
+	let filtradas = candidatas;
+	if (dosis) {
+		const conDosis = candidatas.filter((c) => {
+			const m = c.nombre.match(/(\d+(?:[.,]\d+)?)\s*(mg|g|ml|ui|%)/);
+			return (
+				m?.[1] &&
+				Math.abs(Number.parseFloat(m[1].replace(",", ".")) - dosis.valor) < 1e-6
+			);
+		});
+		if (conDosis.length) filtradas = conDosis;
+	}
+
+	// 2) componente mencionado en el término ("metformina sitagliptina")
+	const mencionados = new Set<string>();
+	for (const c of filtradas)
+		for (const p of c.pas) if (tokens.has(p)) mencionados.add(p);
+	if (mencionados.size) {
+		const conMencionados = filtradas.filter((c) =>
+			[...mencionados].every((p) => c.pas.includes(p)),
+		);
+		if (conMencionados.length) filtradas = conMencionados;
+	}
+
+	// 3) monofármaco frente a combinaciones
+	filtradas = [...filtradas].sort((a, b) => a.pas.length - b.pas.length);
+	const mejor = filtradas[0];
+	if (!mejor) return null;
+	return { principiosActivos: mejor.pas, dosis, origen: mejor.nombre };
+}
+
 function toDoc(id: string, d: Record<string, unknown>): MedicamentoOficial {
 	return {
 		ef: String(d.ef ?? ""),
