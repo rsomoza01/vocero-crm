@@ -1181,16 +1181,22 @@ export async function buscarEquivalentes(
 		}
 
 		const precio = f.ProductPrice == null ? null : Number(f.ProductPrice);
+		// Redondeado a 2 decimales: el catálogo guarda 5.6000000000000005 y el modelo copia
+		// el float entero al mensaje del cliente.
+		const precioRedondeado = Number.isFinite(precio as number)
+			? Number((precio as number).toFixed(2))
+			: null;
 		const orden = match === "exacto" ? 0 : match === "forma_distinta" ? 1 : 2;
 		salida.push({
 			orden,
 			e: {
 				id: d.id,
 				nombre: String(f.ProductTitle ?? ""),
-				precio: Number.isFinite(precio as number) ? (precio as number) : null,
-				precioBs: Number.isFinite(precio as number)
-					? Number(((precio as number) * tasa).toFixed(2))
-					: null,
+				precio: precioRedondeado,
+				precioBs:
+					precioRedondeado == null
+						? null
+						: Number((precioRedondeado * tasa).toFixed(2)),
 				principiosActivos: pas,
 				dosis: du ? `${dv} ${du}` : null,
 				forma: String(f.formaCanonica ?? "") || null,

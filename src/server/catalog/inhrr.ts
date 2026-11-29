@@ -169,8 +169,14 @@ export async function resolverPrincipioActivo(termino: string): Promise<{
 		const q = (consulta || "").trim();
 		if (q.length < 3) continue;
 		for (const m of await buscarMedicamentoOficial(q, 8)) {
+			// PRIMERO canonizar el string completo ("S - CARBOXIMETILCISTEINA" → el prefijo
+			// estereoquímico "S -" se come AQUÍ), y solo después separar combinaciones: si se
+			// separa primero, el "S" queda como si fuera un principio activo propio y el
+			// endpoint pide ["s","carboximetilcisteina"], que nunca empata con el catálogo.
 			const pas = (m.principiosActivos ?? [])
-				.flatMap((p) => p.split(/\s-\s/).map(canonizarPA).filter(Boolean))
+				.map(canonizarPA)
+				.flatMap((limpio) => limpio.split(/\s-\s/).map(canonizarPA))
+				.filter((x) => x.length >= 4 && !/^[srld]$/.test(x))
 				.filter((v, i, a) => a.indexOf(v) === i);
 			if (pas.length) candidatas.push({ nombre: normalize(m.nombre), pas });
 		}
