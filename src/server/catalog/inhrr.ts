@@ -193,15 +193,29 @@ export async function resolverPrincipioActivo(termino: string): Promise<{
 	const tokens = new Set(t.split(" ").filter((x) => x.length >= 3));
 
 	const candidatas: { nombre: string; pas: string[]; dist: number }[] = [];
-	// TOLERANCIA A TYPOS: el cliente escribe "fentioina", "lozartan". Como el registro se
-	// consulta por PREFIJO, basta con acortar el término ("fenti" ya devuelve FENITOINA),
-	// pero el prefijo solo acota: la decisión la toma la distancia de edición.
+	// TOLERANCIA A TYPOS. Acortar el prefijo NO sirve para errores en el medio: con "fenti"
+	// el registro devuelve FENTICONAZOL y FENTIMED (orden alfabético, y el límite los corta
+	// antes de llegar a FENITOINA). Se generan VARIANTES del token —transposiciones y
+	// borrados, que cubren los typos reales de un dedo en el móvil— y se prueban como
+	// prefijo completo. "fentioina" → transponer i/o → "fenitoina" → match exacto.
 	const tokens0 = termino.trim().split(/\s+/);
 	const primero = normalize(tokens0[0] ?? "");
-	const consultas = [termino];
-	for (const largo of [8, 7, 6, 5]) {
-		if (primero.length >= largo + 1) consultas.push(primero.slice(0, largo));
+	const variantes = new Set<string>();
+	if (primero.length >= 4) {
+		variantes.add(primero);
+		for (let i = 0; i < primero.length - 1; i++) {
+			variantes.add(
+				primero.slice(0, i) +
+					primero[i + 1] +
+					primero[i] +
+					primero.slice(i + 2),
+			);
+		}
+		for (let i = 0; i < primero.length; i++) {
+			variantes.add(primero.slice(0, i) + primero.slice(i + 1));
+		}
 	}
+	const consultas = [termino, ...variantes].slice(0, 14);
 
 	for (const consulta of consultas) {
 		const q = (consulta || "").trim();
