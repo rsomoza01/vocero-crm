@@ -1155,8 +1155,15 @@ export async function buscarEquivalentes(
 		const f = d.data();
 		if (String(f.ProviderId ?? "").trim() !== String(providerId).trim())
 			continue;
-		if (Number(f.Available) !== 1) continue;
-		if (String(f.StatusId ?? "A") !== "A") continue;
+		// DISPONIBILIDAD: `Available` NO es un booleano. El catálogo lo usa como estado/cupo:
+		// los GULAPER del provider 36 vienen con Available=2 y StatusId='A' — con el filtro
+		// `Available === 1` este endpoint decía "sin equivalentes" teniendo tres productos en
+		// stock. Se usa el mismo criterio que `mapProduct`: nada de false ni de 0.
+		const disponible =
+			f.Available !== false &&
+			Number(f.Available) !== 0 &&
+			String(f.StatusId ?? "A") !== "0";
+		if (!disponible) continue;
 
 		const pas = ((f.principiosActivos as string[] | undefined) ?? [])
 			.map(normPA)

@@ -165,7 +165,18 @@ export async function resolverPrincipioActivo(termino: string): Promise<{
 	const tokens = new Set(t.split(" ").filter((x) => x.length >= 3));
 
 	const candidatas: { nombre: string; pas: string[] }[] = [];
-	for (const consulta of [termino, termino.split(/\s+/)[0] ?? ""]) {
+	// TOLERANCIA A TYPOS: el cliente escribe "fentioina", "losartan"→"lozartan". Como el
+	// registro se consulta por PREFIJO, basta con acortar el término: "fenti" ya devuelve
+	// FENITOINA. Se prueban longitudes decrecientes sobre el primer token, y solo si el
+	// término completo no dio nada.
+	const tokens0 = termino.trim().split(/\s+/);
+	const primero = normalize(tokens0[0] ?? "");
+	const consultas = [termino];
+	for (const largo of [8, 7, 6, 5]) {
+		if (primero.length >= largo + 2) consultas.push(primero.slice(0, largo));
+	}
+
+	for (const consulta of consultas) {
 		const q = (consulta || "").trim();
 		if (q.length < 3) continue;
 		for (const m of await buscarMedicamentoOficial(q, 8)) {
