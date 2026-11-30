@@ -6,8 +6,11 @@ import { getEnv } from "@/lib/env";
 import { graphRequest } from "@/lib/meta/client";
 import { requireBotKey, resolveOrgFromConversation } from "@/server/bot/auth";
 import { getCredentialsByOrg } from "@/server/whatsapp/credentials";
-import { evolutionRecipient } from "@/server/whatsapp/evolution";
-import { getEvolutionCredentialsByOrg } from "@/server/whatsapp/evolution-credentials";
+import {
+	clearEvolutionReconnectRequired,
+	getEvolutionCredentialsByOrg,
+} from "@/server/whatsapp/evolution-credentials";
+import { evolutionRecipient, isEvolutionInstanceLoggedIn } from "@/server/whatsapp/evolution";
 
 export const dynamic = "force-dynamic";
 
@@ -101,8 +104,21 @@ export async function POST(req: Request) {
 		// Instancia marcada como «reconectar»: no se llama a Evolution. Sin esto
 		// cada turno dejaba un 401 «not authorized» en el log (el indicador de
 		// «escribiendo…» no puede funcionar con un token inválido).
+		//
+		// PERO la marca se ponía con el primer 401 y no la quitaba nadie: una instancia
+		// que volvió a estar en línea seguía marcada para siempre y los puntitos no
+		// aparecían aunque los mensajes salieran bien (Farmacia VIP, 2026-11-30:
+		// Evolution decía Connected/LoggedIn y el CRM nunca lo llamaba). Antes de
+		// negar el indicador se pregunta a Evolution; si la sesión está viva, se limpia
+		// la marca y se sigue.
 		if (creds.status === "reconnect_required") {
-			return Response.json({ ok: false, reason: "reconnect_required" });
+			if (!(await isEvolutionInstanceLoggedIn(creds.instanceToken))) {
+				return Response.json({ ok: false, reason: "reconnect_required" });
+			}
+			console.warn(
+				`[bot/typing] la instancia ${creds.instanceName} está viva pero la credencial seguía en reconnect_required — la paso a connected`,
+			);
+			await clearEvolutionReconnectRequired(organizationId);
 		}
 		try {
 			// Este fork de Evolution (evolution-foundation/evolution-go) expone la
