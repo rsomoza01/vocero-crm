@@ -127,6 +127,25 @@ export async function markEvolutionReconnectRequired(
     .where(scoped(schema.evolutionCredentials.organizationId, organizationId));
 }
 
+/**
+ * Borra la marca «reconectar» cuando la instancia está viva otra vez.
+ *
+ * `markEvolutionReconnectRequired` se pone al primer 401/403 y NADA la quitaba: una
+ * instancia que volvió a estar en línea seguía marcada para siempre. Efecto medido
+ * (Farmacia VIP, 2026-11-30): Evolution respondía `Connected:true / LoggedIn:true`, los
+ * mensajes salían, y los «tres puntitos» nunca aparecían porque `/api/bot/typing`
+ * cortaba antes de llamar a Evolution.
+ */
+export async function clearEvolutionReconnectRequired(
+  organizationId: string
+): Promise<void> {
+  const db = getDb();
+  await db
+    .update(schema.evolutionCredentials)
+    .set({ status: "connected", updatedAt: new Date() })
+    .where(scoped(schema.evolutionCredentials.organizationId, organizationId));
+}
+
 /** Últimos 4 caracteres del token para mostrar en UI (jamás el token). */
 export function tokenLast4(token: string): string {
   return token.slice(-4);
