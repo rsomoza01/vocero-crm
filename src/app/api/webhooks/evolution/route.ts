@@ -970,7 +970,10 @@ async function delegateToNea(input: {
     audioBase64,
     audioMime: input.audioMime,
   });
-  await ingestInboundMessage({
+  // IDEMPOTENCIA. Evolution reintenta el webhook cuando tarda, y este camino delegaba al
+  // agente SIEMPRE: el cliente recibía la respuesta dos veces (mismo wa_message_id procesado
+  // dos veces, provider 36, 2026-12-12 12:28). Si el mensaje ya estaba, no se delega.
+  const _nuevo = await ingestInboundMessage({
     organizationId: input.organizationId,
     identity: input.identity,
     waMessageId: input.waMessageId,
@@ -980,6 +983,14 @@ async function delegateToNea(input: {
     media: attachment?.media ?? null,
     skipAgent: true,
   });
+  if (!_nuevo) {
+    // DUPLICADO: Evolution reintentó el webhook con la misma wa_message_id. Si se delega
+    // otra vez, el cliente recibe la respuesta dos veces.
+    console.log(
+      `[evolution-webhook] duplicado msg=${input.waMessageId} — NO se delega a nea-agent`
+    );
+    return;
+  }
   if (!baseUrl || !apiKey) {
     console.warn("[evolution-webhook] nea-agent sin NEA_AGENT_URL/BOT_API_KEY — mensaje a bandeja");
     return;

@@ -412,7 +412,11 @@ export async function ingestInboundMessage(input: {
   media?: MediaInput | null;
   /** Si true, no se reenvía al agente (pausa global). */
   skipAgent?: boolean;
-}): Promise<void> {
+}): Promise<boolean> {
+  // Devuelve `false` si el mensaje ya estaba (mismo wa_message_id). Quien lo llame para
+  // DELEGAR al agente TIENE que mirarlo: Evolution reintenta el webhook y el cliente recibía
+  // la respuesta dos veces (provider 36, 2026-12-12 12:28, msg ACC10625DA4E0EA… ingerido dos
+  // veces con la misma id).
   const db = getDb();
   const { organizationId } = input;
 
@@ -444,7 +448,7 @@ export async function ingestInboundMessage(input: {
     .onConflictDoNothing({ target: [schema.message.waMessageId] })
     .returning();
   const message = inserted[0];
-  if (!message) return; // duplicado
+  if (!message) return false; // duplicado
 
   const asset = input.media
     ? await attachMediaAsset(organizationId, message.id, input.media)
@@ -477,6 +481,7 @@ export async function ingestInboundMessage(input: {
   if (!input.skipAgent) {
     await maybeRunAgentTurn(conversation.id);
   }
+  return true;
 }
 
 function toDate(timestamp: string): Date {
