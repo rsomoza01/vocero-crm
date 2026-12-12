@@ -2,7 +2,6 @@ import { timingSafeEqual } from "node:crypto";
 import { getEnv } from "@/lib/env";
 import {
 	buscarEquivalentes,
-	contarEquivalentes,
 	resumenPresentaciones,
 	SINONIMOS_PRESENTACION,
 } from "@/server/catalog/firebase";
