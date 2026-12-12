@@ -181,12 +181,19 @@ export async function resolverPrincipioActivo(termino: string): Promise<{
 	const t = normalize(termino);
 	if (!t) return null;
 
-	const md = t.match(/(\d+(?:[.,]\d+)?)\s*(mg|mgs|gr|g|ml|ui|%)/);
+	// LA DOSIS SE LEE DEL TÉRMINO CRUDO, NUNCA DEL NORMALIZADO.
+	//
+	// `normalize()` convierte todo lo que no sea [a-z0-9] en ESPACIO, así que «12.5 mg» llega
+	// como «12 5 mg» y el regex se quedaba con «5 mg»: la dosis pedida se convertía en 5 mg.
+	// Consecuencia medida (provider 36, 2026-12-12): «hidroclorotiazida 12.5 mg» devolvía
+	// `alternativas: []` aunque el catálogo tiene DOS presentaciones de 12.5 mg, y el agente
+	// solo podía mostrar una. Toda dosis decimal —12.5, 6.25, 2.5, 0.05— caía igual.
+	const md = (termino || "").match(/(\d+(?:[.,]\d+)?)\s*(mg|mgs|gr|g|ml|ui|%)/i);
 	const dosis =
 		md?.[1] && md?.[2]
 			? {
 					valor: Number.parseFloat(md[1].replace(",", ".")),
-					unidad: md[2].replace(/mgs?$/, "mg").replace(/gr$/, "g"),
+					unidad: md[2].toLowerCase().replace(/mgs?$/, "mg").replace(/gr$/, "g"),
 				}
 			: null;
 

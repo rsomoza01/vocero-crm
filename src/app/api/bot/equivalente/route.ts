@@ -104,10 +104,12 @@ export async function GET(req: Request) {
 	const principios = resuelto.principiosActivos;
 	const origen = resuelto.origen;
 
+	// La dosis del término CRUDO manda; `resuelto.dosis` es el respaldo (y hasta hoy podía
+	// venir mal: `normalize()` parte «12.5» en «12 5» y se leía 5 mg).
 	const alternativas = await buscarEquivalentes(
 		providerId,
 		principios,
-		resuelto.dosis,
+		dosis ?? resuelto.dosis,
 		forma,
 		limit,
 	);
