@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { getEnv } from "@/lib/env";
 import {
 	buscarEquivalentes,
+	contarEquivalentes,
 	SINONIMOS_PRESENTACION,
 } from "@/server/catalog/firebase";
 import { resolverPrincipioActivo } from "@/server/catalog/inhrr";
@@ -111,6 +112,10 @@ export async function GET(req: Request) {
 		limit,
 	);
 
+	// Cuántas presentaciones tiene el catálogo de esa molécula (sin filtrar dosis ni forma):
+	// el agente lo usa para avisar cuando muestra MENOS opciones de las que hay.
+	const totalEquivalentes = await contarEquivalentes(providerId, principios);
+
 	return Response.json({
 		termino,
 		principioActivo: principios,
@@ -118,6 +123,7 @@ export async function GET(req: Request) {
 		dosis,
 		forma,
 		alternativas,
+		totalEquivalentes,
 		// Sin dosis pedida no se puede afirmar equivalencia exacta: el agente debe preguntar
 		// o presentar la alternativa como "otra presentación", nunca como la misma.
 		sin_equivalente: alternativas.length === 0,

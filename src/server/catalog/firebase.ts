@@ -1136,6 +1136,46 @@ const normPA = (s: string) =>
  * La forma farmacéutica decide el nivel de match, no descarta: un jarabe del mismo PA y
  * dosis se ofrece como `forma_distinta` para que el agente PREGUNTE, no para que afirme.
  */
+
+/**
+ * CUÁNTAS PRESENTACIONES TIENE EL CATÁLOGO CON ESE MISMO PRINCIPIO ACTIVO.
+ *
+ * El agente mostraba las opciones que devolvía el buscador por texto y el cliente se quedaba
+ * con la idea de que eso era todo: para HIDROCLOROTIAZIDA 12.5 mg salió UNA sola opción, sin
+ * decir que el catálogo tiene más marcas y concentraciones. Con este número el agente puede
+ * avisar «hay N presentaciones en total; te muestro M por precio» en vez de callarse.
+ *
+ * A diferencia de `buscarEquivalentes` NO filtra por dosis ni por forma: aquí interesa el
+ * universo de productos de esa molécula (mismo SET de principios activos).
+ */
+export async function contarEquivalentes(
+	providerId: string,
+	principiosActivos: string[],
+): Promise<number> {
+	const store = firestore();
+	const objetivo = principiosActivos.map(normPA).filter(Boolean).sort();
+	if (!store || objetivo.length === 0) return 0;
+
+	const docs = await documentosDelProvider(store, providerId);
+	let total = 0;
+	for (const d of docs) {
+		const f = d.data();
+		if (String(f.ProviderId ?? "").trim() !== String(providerId).trim()) continue;
+		const disponible =
+			f.Available !== false &&
+			Number(f.Available) !== 0 &&
+			String(f.StatusId ?? "A") !== "0";
+		if (!disponible) continue;
+		const pas = ((f.principiosActivos as string[] | undefined) ?? [])
+			.map(normPA)
+			.sort();
+		if (pas.length !== objetivo.length) continue;
+		if (pas.some((p, i) => p !== objetivo[i])) continue;
+		total += 1;
+	}
+	return total;
+}
+
 export async function buscarEquivalentes(
 	providerId: string,
 	principiosActivos: string[],
