@@ -3,6 +3,7 @@ import { getEnv } from "@/lib/env";
 import {
 	buscarEquivalentes,
 	contarEquivalentes,
+	resumenPresentaciones,
 	SINONIMOS_PRESENTACION,
 } from "@/server/catalog/firebase";
 import { resolverPrincipioActivo } from "@/server/catalog/inhrr";
@@ -112,9 +113,13 @@ export async function GET(req: Request) {
 		limit,
 	);
 
-	// Cuántas presentaciones tiene el catálogo de esa molécula (sin filtrar dosis ni forma):
-	// el agente lo usa para avisar cuando muestra MENOS opciones de las que hay.
-	const totalEquivalentes = await contarEquivalentes(providerId, principios);
+	// Cuántas presentaciones tiene el catálogo de esa molécula (sin filtrar dosis ni forma) y
+	// cómo se reparten por DOSIS: el agente avisa con esto cuando muestra menos de las que hay,
+	// distinguiendo «3 marcas de 12.5 mg» de «también hay 25 mg».
+	const { total: totalEquivalentes, porDosis } = await resumenPresentaciones(
+		providerId,
+		principios,
+	);
 
 	return Response.json({
 		termino,
@@ -124,6 +129,7 @@ export async function GET(req: Request) {
 		forma,
 		alternativas,
 		totalEquivalentes,
+		presentaciones: { total: totalEquivalentes, porDosis },
 		// Sin dosis pedida no se puede afirmar equivalencia exacta: el agente debe preguntar
 		// o presentar la alternativa como "otra presentación", nunca como la misma.
 		sin_equivalente: alternativas.length === 0,

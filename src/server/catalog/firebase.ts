@@ -1148,6 +1148,52 @@ const normPA = (s: string) =>
  * A diferencia de `buscarEquivalentes` NO filtra por dosis ni por forma: aquí interesa el
  * universo de productos de esa molécula (mismo SET de principios activos).
  */
+
+/**
+ * RESUMEN de las presentaciones de una molécula: total y DESGLOSE POR DOSIS.
+ *
+ * El aviso «el catálogo tiene 3 presentaciones» era cierto pero engañoso: las 3 son 12.5 mg,
+ * 25 mg y 50 mg, mientras el cliente pedía 12.5 mg. El agente decía «es la única presentación
+ * de hidroclorotiazida 12.5 mg» y en la línea siguiente «tiene 3 presentaciones» — dos frases
+ * que se contradicen (provider 36, 2026-12-12 12:22).
+ *
+ * Con `porDosis` el agente puede distinguir «hay 3 MARCAS de 12.5 mg» (alternativas reales que
+ * le sirven) de «solo manejo 12.5 mg; también hay 25 mg y 50 mg» (otra concentración, que NO
+ * es lo que pidió).
+ */
+export async function resumenPresentaciones(
+	providerId: string,
+	principiosActivos: string[],
+): Promise<{ total: number; porDosis: Record<string, number> }> {
+	const store = firestore();
+	const objetivo = principiosActivos.map(normPA).filter(Boolean).sort();
+	const porDosis: Record<string, number> = {};
+	if (!store || objetivo.length === 0) return { total: 0, porDosis };
+
+	const docs = await documentosDelProvider(store, providerId);
+	let total = 0;
+	for (const d of docs) {
+		const f = d.data();
+		if (String(f.ProviderId ?? "").trim() !== String(providerId).trim()) continue;
+		const disponible =
+			f.Available !== false &&
+			Number(f.Available) !== 0 &&
+			String(f.StatusId ?? "A") !== "0";
+		if (!disponible) continue;
+		const pas = ((f.principiosActivos as string[] | undefined) ?? [])
+			.map(normPA)
+			.sort();
+		if (pas.length !== objetivo.length) continue;
+		if (pas.some((p, i) => p !== objetivo[i])) continue;
+		total += 1;
+		const dv = Number(f.dosisValor);
+		const du = String(f.dosisUnidad ?? "").trim();
+		const clave = Number.isFinite(dv) && du ? `${dv} ${du}` : "sin dosis";
+		porDosis[clave] = (porDosis[clave] ?? 0) + 1;
+	}
+	return { total, porDosis };
+}
+
 export async function contarEquivalentes(
 	providerId: string,
 	principiosActivos: string[],
