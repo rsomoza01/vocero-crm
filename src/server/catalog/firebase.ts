@@ -1098,7 +1098,33 @@ export type EquivalenteDoc = {
 };
 
 /** Recorre el catálogo de un provider paginando por ProviderId (índice de campo único). */
+/**
+ * CACHÉ DEL CATÁLOGO DEL PROVIDER (TTL corto).
+ *
+ * Cada búsqueda por texto recorre el catálogo del provider —1.759 documentos en el provider 36—
+ * y una consulta de DIEZ medicamentos hace decenas de búsquedas: el turno tardaba ~180 s. Con
+ * esta caché las búsquedas de un mismo turno comparten la lectura. TTL corto a propósito: si el
+ * catálogo cambia (sincronización de inventario), en dos minutos se ve.
+ */
+const CATALOGO_TTL_MS = 120_000;
+const catalogoCache = new Map<
+	string,
+	{ ts: number; docs: { id: string; data: () => Record<string, unknown> }[] }
+>();
+
 async function documentosDelProvider(
+	store: Firestore,
+	providerId: string,
+): Promise<{ id: string; data: () => Record<string, unknown> }[]> {
+	const claveCache = String(providerId).trim();
+	const enCache = catalogoCache.get(claveCache);
+	if (enCache && Date.now() - enCache.ts < CATALOGO_TTL_MS) return enCache.docs;
+	const docsLeidos = await _documentosDelProviderSinCache(store, providerId);
+	catalogoCache.set(claveCache, { ts: Date.now(), docs: docsLeidos });
+	return docsLeidos;
+}
+
+async function _documentosDelProviderSinCache(
 	store: Firestore,
 	providerId: string,
 ): Promise<{ id: string; data: () => Record<string, unknown> }[]> {
