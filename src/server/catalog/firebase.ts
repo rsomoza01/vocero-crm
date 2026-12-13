@@ -656,6 +656,34 @@ async function candidatosDelProvider(
 		),
 	].slice(0, 10);
 	if (tokens.length) {
+		// ── 1º: ÍNDICE COMPUESTO (ProviderId + productTitleArray) ────────────────────
+		//
+		// La consulta anterior filtraba SOLO por el array y descartaba en memoria los
+		// documentos de otros tenants. Como `CATALOG_INDEX_LIMIT` se llenaba con productos
+		// AJENOS, muchas veces no quedaba ninguno del provider y se caía al recorrido
+		// completo del catálogo (1.759 documentos en el provider 36, por CADA búsqueda).
+		// Con el índice compuesto el filtro por provider lo hace Firestore.
+		// Índice: products-providers (ProviderId ASC, productTitleArray CONTAINS).
+		try {
+			const snapComp = await col
+				.where("ProviderId", "==", provider)
+				.where("productTitleArray", "array-contains-any", tokens)
+				.limit(CATALOG_INDEX_LIMIT)
+				.get();
+			if (snapComp.size) {
+				console.info(
+					`[catalog] provider ${provider}: ${snapComp.size} candidato(s) por índice compuesto para "${term}"`,
+				);
+				return snapComp.docs;
+			}
+		} catch (exc) {
+			console.warn(
+				`[catalog] índice compuesto no disponible (${String(exc).slice(0, 120)}): ` +
+					"se prueba el índice simple",
+			);
+		}
+
+		// ── 2º: ÍNDICE SIMPLE (solo el array, provider en memoria) ───────────────────
 		try {
 			const snapIdx = await col
 				.where("productTitleArray", "array-contains-any", tokens)
