@@ -1,4 +1,4 @@
-import { count, eq, sql } from "drizzle-orm";
+import { asc, count, eq, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 
@@ -65,8 +65,24 @@ export async function resolveActiveOrganizationId(
   return (await resolveMembership(userId))?.organizationId ?? null;
 }
 
+/**
+ * Organización activa del usuario.
+ *
+ * DOS PROBLEMAS QUE ESTO ARREGLA:
+ *
+ * 1. `limit(1)` SIN `orderBy`: con dos membresías (un mismo usuario en dos farmacias) la
+ *    organización activa era la fila que Postgres devolviera primero — el tenant cambiaba solo
+ *    entre peticiones. Ahora se ordena por `createdAt`: la primera membresía es la activa.
+ * 2. La sesión guarda `activeOrganizationId` al autenticarse y NADIE lo leía. Si el usuario
+ *    tiene membresía en esa organización, manda la sesión.
+ *
+ * OJO — esto NO hace que dos pestañas del mismo navegador puedan estar en farmacias distintas:
+ * la cookie de sesión es una sola por perfil y las dos pestañas la comparten. Para eso hay que
+ * llevar el tenant en la URL (`/o/[orgSlug]/…`); aquí solo se elimina el «a veces sí, a veces no».
+ */
 export async function resolveMembership(
-  userId: string
+  userId: string,
+  activeOrganizationId?: string | null
 ): Promise<{ organizationId: string; role: string } | null> {
   const db = getDb();
   const rows = await db
@@ -76,6 +92,12 @@ export async function resolveMembership(
     })
     .from(schema.member)
     .where(eq(schema.member.userId, userId))
-    .limit(1);
+    .orderBy(asc(schema.member.createdAt))
+    .limit(10);
+  if (rows.length === 0) return null;
+  if (activeOrganizationId) {
+    const activa = rows.find((r) => r.organizationId === activeOrganizationId);
+    if (activa) return activa;
+  }
   return rows[0] ?? null;
 }

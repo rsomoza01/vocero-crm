@@ -25,7 +25,14 @@ export async function requireSession(): Promise<SessionContext> {
   if (!session) throw new UnauthorizedError();
   // La sesión puede crearse antes de que la membresía exista (registro
   // inicial) — la membresía en BD es la fuente de verdad de org + rol.
-  const membership = await resolveMembership(session.user.id);
+  // `activeOrganizationId` lo escribe la sesión al autenticarse; si el usuario es miembro de
+  // esa organización, manda ella (antes se ignoraba y la organización activa era la primera
+  // fila que devolviera Postgres, sin ORDER BY).
+  const membership = await resolveMembership(
+    session.user.id,
+    (session.session as { activeOrganizationId?: string | null })
+      .activeOrganizationId ?? null
+  );
   if (!membership) {
     throw new UnauthorizedError("Sesión sin organización activa");
   }
