@@ -664,12 +664,24 @@ async function candidatosDelProvider(
 		// completo del catálogo (1.759 documentos en el provider 36, por CADA búsqueda).
 		// Con el índice compuesto el filtro por provider lo hace Firestore.
 		// Índice: products-providers (ProviderId ASC, productTitleArray CONTAINS).
+		// INTERRUPTOR: el índice compuesto está desactivado por defecto.
+		//
+		// 2026-12-14: con el índice compuesto activo, consultas que SÍ existen en el catálogo
+		// («omeprazol», «naproxeno», «miovit») devolvían 0 candidatos mientras «acetaminofen»
+		// devolvía 13 — resultados PARCIALES del índice, sin error. El agente empezó a
+		// contestar «no lo tengo» a medicamentos que tiene. Mientras se verifica la salud del
+		// índice se usa el índice simple (filtro de provider en memoria), que es el
+		// comportamiento anterior. Activar con CATALOG_INDICE_COMPUESTO=1.
+		const usarCompuesto = process.env.CATALOG_INDICE_COMPUESTO === "1";
 		try {
-			const snapComp = await col
-				.where("ProviderId", "==", provider)
-				.where("productTitleArray", "array-contains-any", tokens)
-				.limit(CATALOG_INDEX_LIMIT)
-				.get();
+			const snapComp = usarCompuesto
+				? await col
+						.where("ProviderId", "==", provider)
+						.where("productTitleArray", "array-contains-any", tokens)
+						.limit(CATALOG_INDEX_LIMIT)
+						.get()
+				: null;
+			if (!snapComp) throw new Error("indice compuesto desactivado");
 			if (snapComp.size) {
 				console.info(
 					`[catalog] provider ${provider}: ${snapComp.size} candidato(s) por índice compuesto para "${term}"`,
