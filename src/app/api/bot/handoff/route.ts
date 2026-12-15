@@ -43,8 +43,13 @@ export async function POST(req: Request) {
     .select({
       id: schema.conversation.id,
       handoffAt: schema.conversation.handoffAt,
+      // El aviso del panel necesita decir QUIÉN pide atención: sin el nombre, el dueño
+      // recibe «un cliente necesita a una persona» y tiene que abrir la bandeja para saberlo.
+      contactName: schema.contact.name,
+      contactPhone: schema.contact.phone,
     })
     .from(schema.conversation)
+    .leftJoin(schema.contact, eq(schema.contact.id, schema.conversation.contactId))
     .where(
       and(
         eq(schema.conversation.organizationId, organizationId),
@@ -65,9 +70,18 @@ export async function POST(req: Request) {
         updatedAt: new Date(),
       })
       .where(eq(schema.conversation.id, conv.id));
+    const motivo = toHandoffReason(body.data.reason);
     publish(organizationId, {
       type: "conversation.updated",
-      data: { conversation: { id: conv.id } },
+      data: {
+        conversation: {
+          id: conv.id,
+          handoffAt: new Date().toISOString(),
+          handoffReason: motivo,
+          contactName: conv.contactName ?? null,
+          contactPhone: conv.contactPhone ?? null,
+        },
+      },
     });
   } else {
     // Ya estaba en handoff, pero este handoff aclara/actualiza el MOTIVO
@@ -84,7 +98,15 @@ export async function POST(req: Request) {
       .where(eq(schema.conversation.id, conv.id));
     publish(organizationId, {
       type: "conversation.updated",
-      data: { conversation: { id: conv.id } },
+      data: {
+        conversation: {
+          id: conv.id,
+          handoffAt: conv.handoffAt.toISOString(),
+          handoffReason: toHandoffReason(body.data.reason),
+          contactName: conv.contactName ?? null,
+          contactPhone: conv.contactPhone ?? null,
+        },
+      },
     });
   }
   return Response.json({ ok: true });

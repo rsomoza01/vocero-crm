@@ -8,6 +8,7 @@ import { ContactAvatar } from "@/components/avatar";
 import type { ConversationDto, MessageDto } from "@/lib/types";
 import { useEvents } from "@/components/use-events";
 import { ConversationList } from "./conversation-list";
+import { limpiarTitulo, notificarHandoff } from "@/lib/notificaciones";
 import { MessageThread } from "./message-thread";
 import { Composer } from "./composer";
 import { ContactPanel } from "./contact-panel";
@@ -144,10 +145,12 @@ export function InboxClient() {
         )
       );
     },
-    onConversationUpdated: () => {
+    onConversationUpdated: (data) => {
       void refetchConversations();
       // El agente movió de etapa o cambió el handoff: refresca el panel en vivo.
       setDetailRev((v) => v + 1);
+      // Y si el evento trae un handoff, suena y avisa (el evento solo lo trae cuando lo es).
+      void notificarHandoff((data as { conversation?: unknown })?.conversation);
     },
     onReconnect: () => {
       // Catch-up tras reconexión (contrato sse.md): refetch completo.
@@ -181,6 +184,15 @@ export function InboxClient() {
       clearTimeout(timeout);
     };
   }, [refetchConversations, refetchMessages]);
+
+  // Al volver a la pestaña, el título deja de parpadear: el dueño ya está mirando.
+  useEffect(() => {
+    const alVolver = () => {
+      if (document.visibilityState === "visible") limpiarTitulo();
+    };
+    document.addEventListener("visibilitychange", alVolver);
+    return () => document.removeEventListener("visibilitychange", alVolver);
+  }, []);
 
   const selected = conversations?.find((c) => c.id === selectedId) ?? null;
 

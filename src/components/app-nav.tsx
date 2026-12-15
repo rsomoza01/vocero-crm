@@ -20,6 +20,7 @@ import type { ThemePreference } from "@/lib/theme";
 import { cn, initials } from "@/lib/utils";
 import { signOut } from "@/lib/auth/client";
 import { useEvents } from "@/components/use-events";
+import { notificarHandoff } from "@/lib/notificaciones";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { APP_VERSION, BUILD_COMMIT, versionLabel } from "@/lib/version";
 
@@ -75,7 +76,10 @@ export function AppNav({
 
   useEvents({
     onMessageNew: () => void refetchUnread(),
-    onConversationUpdated: () => void refetchUnread(),
+    onConversationUpdated: (data) => {
+      void refetchUnread();
+      void notificarHandoff((data as { conversation?: unknown })?.conversation);
+    },
   });
 
   const sha = commit || BUILD_COMMIT;
