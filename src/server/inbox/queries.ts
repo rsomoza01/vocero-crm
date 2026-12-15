@@ -2,6 +2,7 @@ import { and, desc, eq, gt, isNotNull, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { isWindowOpen, windowRemainingMs } from "@/server/inbox/window";
+import { liberarHandoffsExpirados } from "@/server/inbox/handoff";
 
 export type ConversationDto = {
   id: string;
@@ -22,6 +23,13 @@ export async function listConversations(
   organizationId: string,
   since?: Date
 ): Promise<ConversationDto[]> {
+  // BARRIDO DE HANDOFFS EXPIRADOS antes de listar.
+  //
+  // La liberación automática era perezosa (solo al volver a escribir el cliente), así que una
+  // conversación pausada por respuesta manual y luego en silencio seguía saliendo como
+  // «Atención humana» para siempre — en el provider 36 había 115 así, la más vieja de 20 días.
+  // Con el barrido, lo que el dueño ve es el estado real.
+  await liberarHandoffsExpirados(organizationId);
   const db = getDb();
   // Preview legible. Antes era `coalesce(m.text, m.type)`: cuando el mensaje no
   // tenía texto (una FOTO sin leyenda, o un eco de imagen previo al fix) la lista
