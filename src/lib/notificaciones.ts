@@ -52,7 +52,10 @@ export function setAlertasActivas(activas: boolean): void {
 }
 
 export function permisoNotificaciones(): NotificationPermission | "unsupported" {
-  if (typeof window === "undefined" || !("Notification" in window)) return "unsupported";
+  // Se consulta el GLOBAL, no `window`: en un entorno sin `window` (SSR, pruebas) el global
+  // sigue siendo la fuente de verdad y `"Notification" in window` daba «unsupported» aunque
+  // la API existiera.
+  if (typeof Notification === "undefined") return "unsupported";
   return Notification.permission;
 }
 
